@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Passkey test site</title>
+<h1>Passkey test site</h1>
+<script>
+  // Results land in window.outcome so that the test can poll for them.
+  let controller;
+  let latest = 0;
+
+  function describe(credential) {
+    const { response } = credential;
+    return {
+      own: Object.hasOwn(credential, 'rawId'), // the browser's own objects have getters instead
+      types: [
+        credential instanceof PublicKeyCredential,
+        credential.rawId instanceof ArrayBuffer,
+        response instanceof (response.attestationObject ? AuthenticatorAttestationResponse : AuthenticatorAssertionResponse),
+        response.clientDataJSON instanceof ArrayBuffer,
+        response.attestationObject ? response.getPublicKey() instanceof ArrayBuffer : response.userHandle instanceof ArrayBuffer,
+      ],
+      transports: response.getTransports?.(),
+      attachment: credential.authenticatorAttachment,
+      extensions: credential.getClientExtensionResults(),
+      json: credential.toJSON(),
+    };
+  }
+
+  // GitHub, like other sites that use webauthn-json, does this in strict mode.
+  function replaceToJson(credential) {
+    'use strict';
+    credential.toJSON = () => 'replaced';
+    return JSON.stringify(credential) === '"replaced"';
+  }
+
+  async function start(type, optionsJson, extra = {}) {
+    const number = ++latest;
+    const finish = (outcome) => { if (number === latest) window.outcome = outcome; };
+    window.outcome = null;
+    controller = new AbortController();
+    try {
+      const publicKey = type === 'create'
+        ? PublicKeyCredential.parseCreationOptionsFromJSON(optionsJson)
+        : PublicKeyCredential.parseRequestOptionsFromJSON(optionsJson);
+      const credential = await navigator.credentials[type]({ publicKey, signal: controller.signal, ...extra });
+      finish({ ok: { ...describe(credential), replaceable: replaceToJson(credential) } });
+    } catch (error) {
+      finish({ error: error.name, message: error.message });
+    }
+  }
+</script>

@@ -1,0 +1,13 @@
+{
+  "name": "passkey-qr-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "13",
+    "jsqr": "1",
+    "pngjs": "7"
+  }
+}

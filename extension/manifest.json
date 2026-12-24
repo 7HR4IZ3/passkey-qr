@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "name": "Passkey QR",
+  "version": "1.0.1",
+  "description": "Use the passkeys on your phone by scanning a QR code. Needs the passkey-qr helper.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "passkey-qr@local",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
+  "permissions": ["nativeMessaging"],
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://*/*", "http://localhost/*"],
+      "js": ["page.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ]
+}

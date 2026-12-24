@@ -1,0 +1,3 @@
+# Not ours: keep it out of the language statistics and diffs.
+host/vendor/** linguist-vendored
+host/data/** linguist-vendored

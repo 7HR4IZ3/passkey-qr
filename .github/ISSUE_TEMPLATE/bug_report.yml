@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at [Troubleshooting](https://github.com/7HR4IZ3/passkey-qr/blob/main/docs/troubleshooting.md) first.
+        Report security problems [privately](https://github.com/7HR4IZ3/passkey-qr/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Name the site, what you did, and any message in the window or on the page.
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `~/.local/share/passkey-qr/passkey-qr-host --check`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Browser, Linux distribution and phone
+      placeholder: Zen 1.27, Arch Linux, Android 16
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional)
+      description: Remove account names and other private details first.
+      render: text

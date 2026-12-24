@@ -1,0 +1,33 @@
+[package]
+name = "passkey-qr-host"
+version = "1.0.1"
+edition = "2021"
+rust-version = "1.88"
+description = "Native helper that lets Zen and Firefox on Linux use passkeys stored on a phone"
+license = "LGPL-2.1-or-later"
+publish = false
+
+[features]
+# Test builds only: replaces the phone with a simulated one.
+# install.sh never enables it.
+virtual-phone = ["dep:pxp", "pxp/virtual-phone"]
+
+[dependencies]
+bluer = { version = "0.17", default-features = false, features = ["bluetoothd"] }
+libwebauthn = { version = "=0.11.0", features = ["reqwest-related-origins-source"] }
+publicsuffix = "2.3"
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.45", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Named only to switch on its test feature.
+pxp = { version = "0.1", optional = true }
+
+[patch.crates-io]
+# Same crate with a rewritten Bluetooth scan; see host/vendor/README.md.
+pxp = { path = "vendor/pxp" }
+
+[profile.release]
+strip = true
