@@ -32,6 +32,41 @@
     return JSON.stringify(credential) === '"replaced"';
   }
 
+  // Sends each request in turn and says how it ended. The requests are JavaScript, so
+  // that they can hold values that JSON cannot. `id` is a passkey that exists.
+  async function outcomes(type, requests, id) {
+    const challenge = new Uint8Array(32);
+    const base = type === 'get' ? { challenge } : {
+      challenge,
+      rp: { name: 'Test site' },
+      user: { id: new Uint8Array([9]), name: 'x', displayName: 'x' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+    };
+    const results = {};
+    for (const [name, code] of Object.entries(requests)) {
+      try {
+        const publicKey = new Function('base', 'challenge', 'id', `return ${code};`)(base, challenge, id);
+        const credential = await navigator.credentials[type]({ publicKey });
+        results[name] = credential.type;
+      } catch (error) {
+        results[name] = error.name;
+      }
+    }
+    return results;
+  }
+
+  async function compare(type, requests) {
+    window.outcome = null;
+    const made = await navigator.credentials.create({
+      publicKey: {
+        challenge: new Uint8Array(32), rp: { name: 'x' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+        user: { id: new Uint8Array([8]), name: 'y', displayName: 'y' },
+        authenticatorSelection: { residentKey: 'required' },
+      },
+    });
+    window.outcome = await outcomes(type, requests, new Uint8Array(made.rawId));
+  }
+
   async function start(type, optionsJson, extra = {}) {
     const number = ++latest;
     const finish = (outcome) => { if (number === latest) window.outcome = outcome; };

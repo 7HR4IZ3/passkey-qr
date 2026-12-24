@@ -1,10 +1,11 @@
 //! One passkey request: check it, show a QR code, talk to the phone.
 use std::future::Future;
+use std::str::FromStr as _;
 use std::time::Duration;
 
 use libwebauthn::ops::webauthn::{
     GetAssertionPrepareError, GetAssertionRequest, MakeCredentialPrepareError,
-    MakeCredentialRequest, MaxRegistrableLabels, OriginValidation, RelatedOrigins,
+    MakeCredentialRequest, MaxRegistrableLabels, Origin, OriginValidation, RelatedOrigins,
     RelatedOriginsSource, ReqwestRelatedOriginsSource, RequestOrigin, RequestSettings, WebAuthnIDLResponse as _,
 };
 use libwebauthn::proto::CtapError;
@@ -21,6 +22,7 @@ use serde_json::{json, Value};
 use crate::bluetooth::Bluetooth;
 use crate::send;
 use crate::suffixes::Suffixes;
+use crate::window_hint;
 
 /// How long one QR code stays usable.
 const TIME_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -65,6 +67,8 @@ enum Incoming {
 struct Options {
     /// Reported by the browser, never by the page.
     origin: String,
+    /// The page around it, if the request comes from a frame embedded in another site.
+    top_origin: Option<String>,
     public_key: Value,
 }
 
@@ -101,8 +105,13 @@ async fn prepare(
     let options = match &incoming {
         Incoming::Create(options) | Incoming::Get(options) => options,
     };
-    let origin = RequestOrigin::try_from(options.origin.as_str())
-        .map_err(|e| Failure::site("SecurityError", e))?;
+    let parse = |origin: &str| {
+        Origin::from_str(origin).map_err(|e| Failure::site("SecurityError", e))
+    };
+    let origin = RequestOrigin {
+        origin: parse(&options.origin)?,
+        top_origin: options.top_origin.as_deref().map(parse).transpose()?,
+    };
     let json = options.public_key.to_string();
 
     match incoming {
@@ -138,6 +147,7 @@ fn send_qr(text: &str) -> Result<(), Failure> {
             Color::Light => '0',
         })
         .collect();
+    window_hint::announce();
     send(json!({"type": "qr", "size": code.width(), "modules": modules}));
     Ok(())
 }
@@ -213,6 +223,7 @@ fn report(result: Result<Value, Failure>) {
             json!({"type": "error", "name": name, "message": message})
         }
         Err(Failure::Retry { code, message }) => {
+            window_hint::announce();
             json!({"type": "failed", "code": code, "message": message})
         }
         Err(Failure::Cancelled) => return,
@@ -221,9 +232,6 @@ fn report(result: Result<Value, Failure>) {
 
 /// Checks that the phone can be found at all.
 async fn require_bluetooth() -> Result<(), Failure> {
-    if cfg!(feature = "virtual-phone") {
-        return Ok(());
-    }
     match Bluetooth::state().await {
         Bluetooth::On => Ok(()),
         Bluetooth::Off => Err(Failure::retry(
@@ -341,6 +349,22 @@ mod tests {
         );
         assert_eq!(rp_id(create("https://example.com:8443", "example.com")).await, "example.com");
         assert_eq!(rp_id(get("http://localhost:3000", None)).await, "localhost");
+    }
+
+    #[tokio::test]
+    async fn embedded_requests_name_the_page_around_them() {
+        let mut message = get("https://login.example.com", Some("example.com"));
+        message["topOrigin"] = "https://shop.test".into();
+        let Prepared::Get(request) = prepare(&message, None).await.unwrap() else {
+            panic!("a sign-in request");
+        };
+        let client_data: Value = serde_json::from_str(&request.client_data_json()).unwrap();
+        assert_eq!(client_data["origin"], "https://login.example.com");
+        assert_eq!(client_data["crossOrigin"], true);
+        assert_eq!(client_data["topOrigin"], "https://shop.test");
+
+        message["topOrigin"] = "http://shop.test".into();
+        assert_eq!(site_error(message).await, "SecurityError");
     }
 
     #[tokio::test]

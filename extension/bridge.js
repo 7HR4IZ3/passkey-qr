@@ -11,8 +11,6 @@ function respond(message) {
   window.dispatchEvent(new CustomEvent(RESPONSE, { detail: JSON.stringify(message) }));
 }
 
-// A frame from another site could show its request under the wrong address, so
-// only pages, and frames that share the page's origin, are handled.
 function sharesOriginWithAncestors() {
   try {
     for (let w = window; w !== w.parent; w = w.parent) {
@@ -38,8 +36,20 @@ window.addEventListener(REQUEST, (event) => {
     ports.delete(id);
     return;
   }
-  if ((type !== 'get' && type !== 'create') || typeof id !== 'string' || ports.has(id)) return;
-  if (!sharesOriginWithAncestors() || document.visibilityState !== 'visible') return;
+  if (typeof id !== 'string') return;
+  if (type === 'available') {
+    respond({ id, type: 'accepted' });
+    browser.runtime.sendMessage('available')
+      .catch(() => false) // the extension was updated or removed
+      .then((value) => respond({ id, type: 'available', value }));
+    return;
+  }
+  if ((type !== 'get' && type !== 'create') || ports.has(id)) return;
+  if (document.visibilityState !== 'visible') return;
+  // Part of another site's page, like a sign-in box. The user must have clicked or
+  // typed in it, so that an ad cannot open the window by itself.
+  const embedded = !sharesOriginWithAncestors();
+  if (embedded && !navigator.userActivation.hasBeenActive) return;
 
   let port;
   try {
@@ -57,5 +67,9 @@ window.addEventListener(REQUEST, (event) => {
     if (ports.delete(id)) respond({ id, type: 'native' });
   });
   respond({ id, type: 'accepted' });
-  port.postMessage({ type, publicKey });
+  port.postMessage({ type, publicKey, embedded });
 });
+
+// background.js asks the page at the top for the address that embeds a frame.
+browser.runtime.onMessage.addListener((message) =>
+  (message === 'origin' && window === window.top ? Promise.resolve(window.origin) : undefined));

@@ -6,6 +6,7 @@ mod bluetooth;
 mod ceremony;
 mod messaging;
 mod suffixes;
+mod window_hint;
 
 use std::io;
 use std::process;

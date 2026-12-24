@@ -6,7 +6,8 @@
 //!
 //! `PASSKEY_QR_VIRTUAL_PHONE` names a folder. It holds the phone's passkeys, the
 //! text of the last QR code (`qr.txt`), and `behaviour`, which is one of:
-//! `approve` (default), `decline`, `lost`, `wait` or `unseen`.
+//! `approve` (default), `quick` (the same without pauses), `decline`, `lost`, `wait`
+//! or `unseen`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -100,7 +101,7 @@ pub(crate) async fn connection(
     if behaviour(&folder) == "unseen" {
         std::future::pending::<()>().await;
     }
-    tokio::time::sleep(STEP).await;
+    pause(&folder).await;
 
     let secret: &[u8] = device.qr_code.qr_secret.as_ref();
     let eid_key = derive(secret, None, KeyPurpose::EIDKey)?;
@@ -112,7 +113,7 @@ pub(crate) async fn connection(
     };
 
     updates.send_update(PxpUpdate::Connecting).await;
-    tokio::time::sleep(STEP).await;
+    pause(&folder).await;
     let input = ConnectionInput::new_for_qr_code(device, &proximity)?;
     let (client_end, phone_end) = Pipe::pair();
     let psk = derive(secret, Some(&plaintext), KeyPurpose::Psk)?[..32]
@@ -151,6 +152,12 @@ fn behaviour(folder: &Path) -> String {
         .unwrap_or_else(|_| "approve".into())
 }
 
+async fn pause(folder: &Path) {
+    if behaviour(folder) != "quick" {
+        tokio::time::sleep(STEP).await;
+    }
+}
+
 struct Phone {
     folder: PathBuf,
 }
@@ -185,7 +192,7 @@ impl Phone {
             };
             let request: Map = cbor::from_slice(body).expect("valid CTAP request");
             let behaviour = behaviour(&self.folder);
-            tokio::time::sleep(STEP).await;
+            pause(&self.folder).await;
             let answer = match behaviour.as_str() {
                 "wait" => continue,
                 "lost" => return,

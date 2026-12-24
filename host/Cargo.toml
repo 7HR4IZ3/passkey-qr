@@ -1,6 +1,6 @@
 [package]
 name = "passkey-qr-host"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.88"
 description = "Native helper that lets Zen and Firefox on Linux use passkeys stored on a phone"

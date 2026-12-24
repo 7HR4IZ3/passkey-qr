@@ -12,6 +12,7 @@
   const nativeGet = proto.get;
   const nativeCreate = proto.create;
   const nativeCapabilities = PublicKeyCredential.getClientCapabilities;
+  const nativePlatformCheck = PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable;
 
   // ------------------------------------------------------------- encoding
 
@@ -32,19 +33,95 @@
     return Uint8Array.from(binary, (c) => c.charCodeAt(0)).buffer;
   }
 
-  // Copies request options, with binary values as base64url text.
-  function encode(value) {
-    if (isBuffer(value)) return toBase64url(value);
-    if (Array.isArray(value)) return value.map(encode);
-    if (value && typeof value === 'object') {
-      const copy = {};
-      for (const key in value) {
-        if (value[key] !== undefined && value[key] !== null) copy[key] = encode(value[key]);
-      }
-      return copy;
+  // ------------------------------------------------------------- options
+
+  // These copy a site's options the way the browser reads them (Web IDL), with
+  // binary values as base64url text. Members that are unknown, and unknown values
+  // of known settings, are left out: a site may use them for other browsers.
+  const object = (members) => (source) => {
+    const copy = {};
+    for (const [name, convert] of Object.entries(members)) {
+      const value = source[name];
+      if (value === undefined || value === null) continue;
+      const converted = convert(value);
+      if (converted !== undefined) copy[name] = converted;
     }
-    return value;
-  }
+    return copy;
+  };
+  const list = (convert) => (values) => [...values].map((value) => convert(value));
+  const record = (convert) => (values) =>
+    Object.fromEntries(Object.entries(values).map(([key, value]) => [key, convert(value)]));
+  const oneOf = (...known) => (value) => (known.includes(`${value}`) ? `${value}` : undefined);
+  const text = (value) => `${value}`;
+  const integer = (value) => value | 0;
+  const buffer = (value) => {
+    if (!isBuffer(value)) throw new TypeError('Expected an ArrayBuffer or a view of one.');
+    return toBase64url(value);
+  };
+
+  const userId = (value) => {
+    if (value.byteLength > 64) throw new TypeError('The user id is longer than 64 bytes.');
+    return buffer(value);
+  };
+
+  const descriptors = list(object({ type: text, id: buffer, transports: list(text) }));
+  const usable = ({ type }) => type === undefined || type === 'public-key';
+  const verification = oneOf('required', 'preferred', 'discouraged');
+  const prfValues = object({ first: buffer, second: buffer });
+
+  // Time limits are left out, because many are too short for reaching for a phone.
+  // The helper has its own.
+  const readOptions = {
+    get: object({
+      challenge: buffer,
+      rpId: text,
+      allowCredentials(values) {
+        const all = descriptors(values);
+        const known = all.filter(usable);
+        // An empty list would mean "any passkey".
+        if (all.length && !known.length) throw new DOMException('No usable credentials.', 'NotAllowedError');
+        return known;
+      },
+      userVerification: verification,
+      extensions: object({
+        appid: text,
+        getCredBlob: Boolean,
+        largeBlob: object({ read: Boolean, write: buffer }),
+        prf: object({ eval: prfValues, evalByCredential: record(prfValues) }),
+      }),
+    }),
+
+    create: object({
+      challenge: buffer,
+      rp: object({ id: text, name: text }),
+      user: object({ id: userId, name: text, displayName: text }),
+      pubKeyCredParams(values) {
+        const all = list(object({ type: text, alg: integer }))(values);
+        if (!all.length) return [-7, -257].map((alg) => ({ type: 'public-key', alg }));
+        const known = all.filter(usable);
+        if (!known.length) throw new DOMException('No usable key types.', 'NotSupportedError');
+        return known;
+      },
+      excludeCredentials: (values) => descriptors(values).filter(usable),
+      authenticatorSelection: object({
+        authenticatorAttachment: oneOf('platform', 'cross-platform'),
+        residentKey: oneOf('required', 'preferred', 'discouraged'),
+        requireResidentKey: Boolean,
+        userVerification: verification,
+      }),
+      attestation: oneOf('none', 'indirect', 'direct', 'enterprise'),
+      attestationFormats: list(text),
+      extensions: object({
+        appidExclude: text,
+        credBlob: buffer,
+        credProps: Boolean,
+        hmacCreateSecret: Boolean,
+        largeBlob: object({ support: text }),
+        minPinLength: Boolean,
+        prf: object({ eval: prfValues }),
+      }),
+    }),
+  };
 
   // ------------------------------------------------------------- response
 
@@ -109,13 +186,16 @@
 
   // -------------------------------------------------------------- request
 
+  const post = (message) =>
+    window.dispatchEvent(new CustomEvent(REQUEST, { detail: JSON.stringify(message) }));
+
   function requestFromPhone(type, options, useNative) {
     const { signal } = options;
     if (signal?.aborted) return Promise.reject(signal.reason);
 
     let publicKey;
     try {
-      publicKey = encode(options.publicKey);
+      publicKey = readOptions[type](options.publicKey);
     } catch (error) {
       return Promise.reject(error);
     }
@@ -124,15 +204,13 @@
     return new Promise((resolve, reject) => {
       let accepted = false;
 
-      const post = (message) =>
-        window.dispatchEvent(new CustomEvent(REQUEST, { detail: JSON.stringify({ id, ...message }) }));
       const finish = () => {
         window.removeEventListener(RESPONSE, onResponse);
         signal?.removeEventListener('abort', onAbort);
       };
       const onAbort = () => {
         finish();
-        post({ type: 'cancel' });
+        post({ id, type: 'cancel' });
         reject(signal.reason);
       };
       const onResponse = (event) => {
@@ -150,7 +228,7 @@
 
       window.addEventListener(RESPONSE, onResponse);
       signal?.addEventListener('abort', onAbort);
-      post({ type, publicKey });
+      post({ id, type, publicKey });
 
       // Events are delivered synchronously, so by now bridge.js has answered,
       // unless the extension was removed while this page stayed open.
@@ -164,15 +242,36 @@
   // The browser refuses requests from a window without focus, which this one
   // may still lack if the dialog has only just closed.
   async function regainFocus() {
-    for (let waited = 0; waited < 3000 && !window.top.document.hasFocus(); waited += 50) {
+    const focused = () => {
+      try {
+        return window.top.document.hasFocus();
+      } catch {
+        return document.hasFocus(); // inside a page of another site
+      }
+    };
+    for (let waited = 0; waited < 3000 && !focused(); waited += 50) {
       await new Promise((resolve) => { setTimeout(resolve, 50); });
     }
   }
 
-  // Passkey suggestions in form fields ("conditional" requests) wait in the
-  // background, so they must never open a QR code.
+  // Whether the site only accepts security keys, which the browser handles.
+  function needsSecurityKey({ hints, allowCredentials }) {
+    try {
+      if (hints?.length) return [...hints].every((hint) => hint === 'security-key');
+      const has = (transports, ...wanted) => wanted.some((name) => [...transports ?? []].includes(name));
+      return Boolean(allowCredentials?.length) && [...allowCredentials].every(({ transports }) =>
+        has(transports, 'usb', 'nfc', 'ble', 'smart-card') && !has(transports, 'hybrid', 'internal', 'cable'));
+    } catch {
+      return false; // malformed, which is reported when the options are read
+    }
+  }
+
+  // Other kinds of "mediation" must not open a window. "conditional" requests, for
+  // example, wait in the background to suggest passkeys in form fields.
   const wanted = (options) =>
-    Boolean(options?.publicKey) && options.mediation !== 'conditional';
+    Boolean(options?.publicKey)
+    && ['optional', 'required'].includes(options.mediation ?? 'optional')
+    && !needsSecurityKey(options.publicKey);
 
   function wrap(type, native) {
     // Method syntax keeps the function non-constructible, like the original.
@@ -189,11 +288,45 @@
   wrap('get', nativeGet);
   wrap('create', nativeCreate);
 
-  // Tells sites that passkeys on a phone work here.
+  // ------------------------------------------------------------ detection
+
+  // Whether the helper is installed. Asked once per page.
+  let phone;
+  const phoneAvailable = () => phone ??= new Promise((resolve) => {
+    const id = crypto.randomUUID();
+    let accepted = false;
+    const onResponse = (event) => {
+      const message = JSON.parse(event.detail);
+      if (message.id !== id) return;
+      if (message.type === 'accepted') {
+        accepted = true;
+        return;
+      }
+      window.removeEventListener(RESPONSE, onResponse);
+      resolve(message.value);
+    };
+    window.addEventListener(RESPONSE, onResponse);
+    post({ id, type: 'available' });
+    if (!accepted) resolve(false);
+  });
+
+  // Many sites hide passkeys without a built-in authenticator, even though a phone
+  // would do. So the phone counts as one.
+  PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+    async function isUserVerifyingPlatformAuthenticatorAvailable() {
+      return await phoneAvailable() || nativePlatformCheck.call(PublicKeyCredential);
+    };
+
   if (typeof nativeCapabilities === 'function') {
     PublicKeyCredential.getClientCapabilities = async function getClientCapabilities() {
       const capabilities = await nativeCapabilities.call(PublicKeyCredential);
-      return { ...capabilities, hybridTransport: true };
+      if (!await phoneAvailable()) return capabilities;
+      return {
+        ...capabilities,
+        hybridTransport: true,
+        passkeyPlatformAuthenticator: true,
+        userVerifyingPlatformAuthenticator: true,
+      };
     };
   }
 })();

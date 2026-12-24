@@ -8,6 +8,9 @@ pub enum Bluetooth {
 
 impl Bluetooth {
     pub async fn state() -> Self {
+        if cfg!(feature = "virtual-phone") {
+            return Self::On; // the simulated phone needs none
+        }
         let Ok(session) = bluer::Session::new().await else {
             return Self::Missing;
         };

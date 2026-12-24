@@ -29,6 +29,8 @@ port.onMessage.addListener((view) => {
   document.title = `Passkey for ${view.host}`;
   $('title').textContent = creating ? 'Save a passkey on your phone for' : 'Sign in with your phone to';
   $('site').textContent = view.host;
+  $('embedder').hidden = !view.embedder;
+  $('embedder').textContent = `embedded in ${view.embedder}`;
   $('account').hidden = !view.account;
   $('account').textContent = view.account ?? '';
 

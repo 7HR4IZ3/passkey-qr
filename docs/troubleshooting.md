@@ -11,8 +11,8 @@ Start with this command. It shows whether the helper runs and Bluetooth is on:
 - Reload the page. Pages that were open during the installation do not use the
   extension yet.
 - Run `./install.sh` again. The extension steps aside if the helper is missing.
-- The sign-in box may be embedded from another site, which the browser handles. Try to
-  open the sign-in page directly.
+- The sign-in box may be embedded from another site. Click in it once, then try again.
+- The site may only accept security keys for this step, which the browser handles.
 
 ## Zen says the add-on could not be verified
 
@@ -21,8 +21,10 @@ again. Regular Firefox ignores this setting; see [Firefox](../README.md#firefox)
 
 ## The site does not offer passkeys
 
-Some sites hide them if the device has no built-in reader. Look for "Use another
-device", "Use a phone or tablet" or "Security key".
+- Run the command above. Sites are only told about the phone if the helper is installed
+  and the computer has Bluetooth.
+- Look for "Use another device", "Use a phone or tablet" or "Security key".
+- Some sites do not offer passkeys on Linux or in Firefox at all.
 
 ## The phone scans the code, but nothing happens
 

@@ -44,9 +44,21 @@ code cannot use it from afar.
 A request goes to the browser's own implementation if:
 
 - it is not for a passkey, or it is a "conditional" request for autofill
-- it comes from a hidden page, or from a frame embedded in another site
+- the site only accepts security keys
+- it comes from a hidden page, or from an embedded frame that the user has not clicked
 - the helper is not installed
 - the user chooses "Use a security key instead"
+
+### Working with many sites
+
+- **Options are read like the browser reads them.** Unknown settings are ignored, and
+  the tests compare the outcome of unusual requests with the browser's own.
+- **Time limits set by the site are ignored.** Many are too short for reaching for a
+  phone. The helper stops after five minutes instead.
+- **The phone counts as a built-in reader.** Many sites ask for one with
+  `isUserVerifyingPlatformAuthenticatorAvailable()` and hide passkeys otherwise. The
+  answer is only changed if the helper is installed and the computer has Bluetooth. The
+  credential itself still says `cross-platform`.
 
 ## Messages between extension and helper
 
@@ -56,8 +68,8 @@ cancels it.
 
 | Direction | Message | Meaning |
 | --- | --- | --- |
-| → helper | `{type: "get" \| "create", origin, publicKey}` | The request, with binary data as base64url |
-| → helper | `{type: "ping"}` | Answered with `pong` |
+| → helper | `{type: "get" \| "create", origin, topOrigin?, publicKey}` | The request, with binary data as base64url. `topOrigin` is the page around an embedded frame |
+| → helper | `{type: "ping"}` | Answered with `{type: "pong", version, bluetooth}` |
 | ← helper | `{type: "qr", size, modules}` | The code to show, one `0` or `1` per square |
 | ← helper | `{type: "status", state}` | `connecting` or `connected` |
 | ← helper | `{type: "result", credential}` | Success |
@@ -72,11 +84,16 @@ cancels it.
   against that address and the [Public Suffix List](https://publicsuffix.org). It also
   supports [related origins](https://www.w3.org/TR/webauthn-3/#sctn-related-origins),
   for which it asks the other domain over HTTPS.
+- **Embedded frames are shown as such.** A sign-in box from another site can only open
+  the window after the user has clicked or typed in it. The window names both sites, and
+  the signed answer tells the server that the request was embedded.
 - **The phone must be nearby.** The connection needs a value that the phone sends over
   Bluetooth.
 - **The helper only serves this extension.** The browser starts it for the extension ID
   `passkey-qr@local` and no other.
-- **Nothing is stored.** Keys are made for one request, and logging is off by default.
+- **No passkey data is stored.** Keys are made for one request, and logging is off by
+  default. The helper only writes the time of the last window to
+  `$XDG_RUNTIME_DIR/passkey-qr-window`, for window managers.
 
 What it does not protect against: other software running as your user, another
 extension that can change the same pages, and a phone or browser that is itself

@@ -73,15 +73,16 @@ Mozilla under your own extension ID.
 ### Tiling window managers
 
 The window may open as a tile. On Hyprland with a Lua config, add
-[`contrib/hyprland.lua`](contrib/hyprland.lua) to your config to make it float.
+[`contrib/hyprland.lua`](contrib/hyprland.lua) to your config to make it float. The file
+also explains why a normal window rule is not enough.
 
 ## Limits
 
 - The phone is not remembered: every sign-in needs a new scan.
-- Some sites offer passkeys only if the device has a built-in reader. The extension
-  does not claim to have one, so look for "Use another device" or similar.
-- The browser still handles passkey suggestions in autofill, and sign-in boxes
-  embedded from another site.
+- Passkeys on the phone are not suggested in autofill. Use the site's passkey button.
+- To make sites offer passkeys, the extension reports your phone as a built-in reader.
+  Some sites will therefore say "this device" when they mean the phone.
+- A site can still refuse Linux, Firefox or phone passkeys for reasons of its own.
 
 Something else not working? See [Troubleshooting](docs/troubleshooting.md).
 

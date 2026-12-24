@@ -40,7 +40,7 @@ body {
 
 h1 { font-size: 15px; font-weight: 500; color: var(--muted); }
 #site { font-size: 21px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
-#account { color: var(--muted); overflow-wrap: anywhere; }
+#account, #embedder { color: var(--muted); overflow-wrap: anywhere; }
 
 main {
   flex: 1;
