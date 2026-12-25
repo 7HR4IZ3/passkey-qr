@@ -44,6 +44,7 @@ Useful options:
 | `tests/run.sh cancels` | Only browser tests with "cancels" in their name |
 | `SHOTS=/tmp tests/run.sh` | Saves screenshots of the window |
 | `JOBS=2 tests/run.sh` | Uses fewer compiler processes |
+| `SHARDS=1 tests/run.sh` | Runs the browser tests in one browser, for less memory |
 
 ## Pull requests
 
