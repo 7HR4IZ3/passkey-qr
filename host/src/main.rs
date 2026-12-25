@@ -13,7 +13,7 @@ use std::process;
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{filter::Targets, prelude::*};
 
 use bluetooth::Bluetooth;
 
@@ -77,10 +77,10 @@ async fn check() -> i32 {
 
 fn main() {
     // Off unless asked for: the libraries log request details at debug level.
-    let filter = EnvFilter::try_from_env("PASSKEY_QR_LOG").unwrap_or_else(|_| EnvFilter::new("off"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(io::stderr)
+    let filter: Targets = std::env::var("PASSKEY_QR_LOG").ok().and_then(|v| v.parse().ok()).unwrap_or_default();
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_writer(io::stderr))
+        .with(filter)
         .init();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
