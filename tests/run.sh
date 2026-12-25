@@ -11,10 +11,14 @@ cp host/target/release/passkey-qr-host host/target/test/
 ./package.sh
 cd tests/e2e
 [ -d node_modules ] || bun install --frozen-lockfile
-# Two browsers, each with half of the tests.
-SHARD=0/2 node run.mjs "$@" & first=$!
-SHARD=1/2 node run.mjs "$@" & second=$!
+# Two browsers, each with half of the tests. SHARDS=1 runs them all in one, for a little over half the memory.
+shards=${SHARDS:-2}
+pids=()
+for ((i = 0; i < shards; i++)); do
+  SHARD=$i/$shards node run.mjs "$@" & pids+=($!)
+done
 status=0
-wait $first || status=1
-wait $second || status=1
+for pid in "${pids[@]}"; do
+  wait "$pid" || status=1
+done
 exit $status
