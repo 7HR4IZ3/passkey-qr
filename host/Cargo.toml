@@ -31,3 +31,6 @@ pxp = { path = "vendor/pxp" }
 
 [profile.release]
 strip = true
+# The helper spends its life waiting on the browser, the phone and Bluetooth. Optimising across code units costs
+# a fifth of the compile work and buys nothing here.
+lto = "off"
